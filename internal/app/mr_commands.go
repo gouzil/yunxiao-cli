@@ -204,6 +204,7 @@ func (r *Root) newMRFilesCommand() *cobra.Command {
 func (r *Root) newMRCommentCommand() *cobra.Command {
 	var request yunxiao.CommentMergeRequestRequest
 	var bodyFile string
+	var images []string
 	cmd := &cobra.Command{
 		Use:   "comment <mr>",
 		Short: "Comment on a merge request",
@@ -217,8 +218,22 @@ func (r *Root) newMRCommentCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if value == "" {
-				return fmt.Errorf("comment body is required")
+			if value == "" && len(images) == 0 {
+				return fmt.Errorf("comment body is required unless --image is provided")
+			}
+			if len(images) > 0 && request.ImageBranch == "" {
+				return fmt.Errorf("--image requires --image-branch to select where images are committed")
+			}
+			if len(images) == 0 && request.ImageBranch != "" {
+				return fmt.Errorf("--image-branch requires --image")
+			}
+			request.Images = nil
+			for _, filename := range images {
+				image, err := readCommentImage(filename)
+				if err != nil {
+					return err
+				}
+				request.Images = append(request.Images, image)
 			}
 			request.Organization = organization
 			request.RepositoryID = repo
@@ -226,12 +241,17 @@ func (r *Root) newMRCommentCommand() *cobra.Command {
 			request.Body = value
 			result, err := r.services.MR.CommentMergeRequest(cmd.Context(), request)
 			if err != nil {
+				for _, link := range result.ImageURLs {
+					fmt.Fprintf(r.io.ErrOut, "Image already committed: %s\n", link)
+				}
 				return err
 			}
 			fmt.Fprintf(r.io.Out, "✓ Commented on merge request !%s\n- Comment ID: %s\n", args[0], result.ID)
 			return nil
 		},
 	}
+	cmd.Flags().StringArrayVar(&images, "image", nil, "Local image to commit and append as Markdown (repeatable, requires --image-branch)")
+	cmd.Flags().StringVar(&request.ImageBranch, "image-branch", "", "Existing repository branch for image commits (one per image, including drafts)")
 	cmd.Flags().StringVarP(&request.Body, "body", "b", "", "Comment body")
 	cmd.Flags().StringVarP(&bodyFile, "body-file", "F", "", "Read comment body from file")
 	cmd.Flags().BoolVar(&request.Draft, "draft", false, "Create a draft comment")

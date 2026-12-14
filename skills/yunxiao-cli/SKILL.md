@@ -41,6 +41,10 @@ description: 当用户需要通过本机 yunxiao CLI 操作云效时使用，包
    yunxiao search repo <query>
    ```
 
+## MR 评论附图
+
+`yunxiao mr comment <mr> --image-branch <已有图片分支> --image screenshot.png` 支持重复传入 `--image`，可搭配正文或行内评论。每张图都会在指定分支产生一次 Git 提交，草稿也一样。使用用户指定的图片分支，保留分支以便图片链接持续可用。
+
 ## 原始 API
 
 没有一等命令时，用 `yunxiao api <method> <path>` 调 OpenAPI：

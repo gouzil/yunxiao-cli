@@ -253,17 +253,19 @@ type ListMergeRequestFilesRequest struct {
 }
 
 type CommentMergeRequestRequest struct {
-	Organization   string `json:"organization"`
-	RepositoryID   string `json:"repositoryId"`
-	MergeRequestID string `json:"mergeRequestId"`
-	Body           string `json:"body"`
-	Draft          bool   `json:"draft"`
-	Resolved       bool   `json:"resolved"`
-	PatchSetID     string `json:"patchSetId"`
-	FilePath       string `json:"filePath"`
-	LineNumber     int    `json:"lineNumber"`
-	FromPatchSetID string `json:"fromPatchSetId"`
-	ToPatchSetID   string `json:"toPatchSetId"`
+	Images         []CommentImage `json:"-"`
+	ImageBranch    string         `json:"imageBranch,omitempty"`
+	Organization   string         `json:"organization"`
+	RepositoryID   string         `json:"repositoryId"`
+	MergeRequestID string         `json:"mergeRequestId"`
+	Body           string         `json:"body"`
+	Draft          bool           `json:"draft"`
+	Resolved       bool           `json:"resolved"`
+	PatchSetID     string         `json:"patchSetId"`
+	FilePath       string         `json:"filePath"`
+	LineNumber     int            `json:"lineNumber"`
+	FromPatchSetID string         `json:"fromPatchSetId"`
+	ToPatchSetID   string         `json:"toPatchSetId"`
 }
 
 type ResolveMergeRequestCommentRequest struct {
@@ -318,8 +320,9 @@ type MergeRequestFileListResult struct {
 }
 
 type CommentResult struct {
-	ID   string           `json:"id"`
-	Meta api.ResponseMeta `json:"meta"`
+	ImageURLs []string         `json:"imageUrls,omitempty"`
+	ID        string           `json:"id"`
+	Meta      api.ResponseMeta `json:"meta"`
 }
 
 type ReviewResult struct {
@@ -591,16 +594,32 @@ func (s ClientServices) CommentMergeRequest(ctx context.Context, request Comment
 		}
 		payload.PatchSetBizID = toPatchSetID
 	}
+	var result CommentResult
+	if len(request.Images) > 0 {
+		links, err := s.uploadCommentImages(ctx, request)
+		result.ImageURLs = links
+		if err != nil {
+			return result, err
+		}
+		for _, link := range links {
+			if payload.Content != "" {
+				payload.Content += "\n\n"
+			}
+			payload.Content += "![image](" + link + ")"
+		}
+	}
 	body, err := api.EncodeJSONBody(payload)
 	if err != nil {
-		return CommentResult{}, err
+		return result, err
 	}
 	response := commentResponse{}
 	meta, err := s.client.Do(ctx, api.Request{Method: http.MethodPost, Path: mergeRequestRepositoryPath(request.Organization, request.RepositoryID, pathf("changeRequests/%s/comments", request.MergeRequestID)), Body: body}, &response)
 	if err != nil {
-		return CommentResult{}, err
+		return result, err
 	}
-	return CommentResult{ID: first(response.ID, response.CommentBizID, response.Data.ID, response.Data.CommentBizID), Meta: meta}, nil
+	result.ID = first(response.ID, response.CommentBizID, response.Data.ID, response.Data.CommentBizID)
+	result.Meta = meta
+	return result, nil
 }
 
 func (s ClientServices) ResolveMergeRequestComment(ctx context.Context, request ResolveMergeRequestCommentRequest) (CommentResult, error) {
