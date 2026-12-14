@@ -99,6 +99,20 @@ yunxiao workitem list
 yunxiao search repo <query>
 ```
 
+### MR 评论附图
+
+先在当前仓库准备一个可写且长期保留的分支，例如 `review-images`。使用 [Codeup CreateFile](https://help.aliyun.com/zh/yunxiao/developer-reference/createfile) 上传图片，每张图都会在指定分支的 `.yunxiao/mr-images/` 下产生一次 Git 提交。评论按参数顺序追加 Markdown 图片链接。删除分支可能导致图片失效。
+
+```sh
+yunxiao mr comment 42 --image-branch review-images --image screenshot.png
+yunxiao mr comment 42 --body "修复前后对比" --file main.go --line 18 \
+  --image-branch review-images --image before.png --image after.png
+```
+
+支持 PNG、JPEG、GIF、WebP 和 SVG，每张最多 10 MiB。可搭配 `--body-file`。即使使用 `--draft`，图片也会立即提交，仓库读者可以查看。上传中断或评论失败时，CLI 会在标准错误中列出已成功提交的图片链接，方便手动复用。
+
+### 原始 API
+
 未封装成一等命令的 OpenAPI 可以直接调用：
 
 ```sh
