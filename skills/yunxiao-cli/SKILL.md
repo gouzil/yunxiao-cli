@@ -41,6 +41,14 @@ description: 当用户需要通过本机 yunxiao CLI 操作云效时使用，包
    yunxiao search repo <query>
    ```
 
+## MR 检查和已有评论更新
+
+使用 `yunxiao mr checks <mr> [--patch-set <bizId>]` 查看当前或指定版本的原生 CI 卡点，
+使用 `yunxiao mr status <mr>` 检查服务端卡点汇总与冲突状态。
+对已获授权的评论更新，可使用 `mr comment-edit <mr> <comment> --body-file <path>`、
+`mr resolve-comment <mr> <root-id>` 或 `mr unresolve-comment <mr> <root-id>`。
+机器消费回执使用 `--json mergeRequestId,commentId,action,result,resolved`，状态不确定时先读取目标评论。
+
 ## MR 评论附图
 
 `yunxiao mr comment <mr> --image-branch <已有图片分支> --image screenshot.png` 支持重复传入 `--image`，可搭配正文或行内评论。每张图都会在指定分支产生一次 Git 提交，草稿也一样。使用用户指定的图片分支，保留分支以便图片链接持续可用。

@@ -47,6 +47,7 @@ func TestMergeRequestDetailUsesOrganizationRepositoryPath(t *testing.T) {
 			"mrBizId":                "mr-1",
 			"title":                  "test repo MR",
 			"allRequirementsPass":    true,
+			"status":                 "TO_BE_MERGED",
 			"conflictCheckStatus":    "NO_CONFLICT",
 			"totalCommentCount":      6,
 			"unResolvedCommentCount": 6,

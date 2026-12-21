@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"strings"
 
+	"github.com/gouzil/yunxiao-cli/internal/config"
 	"github.com/gouzil/yunxiao-cli/internal/terminal"
 )
 
@@ -40,7 +41,7 @@ func (r RealExecRunner) Run(ctx context.Context, executable string, args []strin
 		forwarded := append([]string{"-c", `command "$@"`, "--", executable}, args...)
 		cmd = exec.CommandContext(ctx, shell, forwarded...)
 	}
-	cmd.Env = append(os.Environ(), env...)
+	cmd.Env = extensionProcessEnv(append(os.Environ(), env...))
 	cmd.Stdin = streams.In
 	cmd.Stdout = streams.Out
 	cmd.Stderr = streams.ErrOut
@@ -67,4 +68,15 @@ func defaultFindShell() (string, error) {
 		return "", fmt.Errorf("the sh.exe interpreter is required. Install Git for Windows and try again")
 	}
 	return path, nil
+}
+
+func extensionProcessEnv(environ []string) []string {
+	filtered := make([]string, 0, len(environ))
+	for _, entry := range environ {
+		key, _, _ := strings.Cut(entry, "=")
+		if !strings.EqualFold(key, config.EnvToken) {
+			filtered = append(filtered, entry)
+		}
+	}
+	return filtered
 }

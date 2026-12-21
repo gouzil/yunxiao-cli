@@ -2,6 +2,9 @@ package app
 
 import (
 	"fmt"
+	"io"
+	"os"
+	"strings"
 
 	"github.com/gouzil/yunxiao-cli/internal/output"
 	"github.com/gouzil/yunxiao-cli/internal/terminal"
@@ -22,6 +25,8 @@ func (r *Root) newMRCommand() *cobra.Command {
 		r.newMRDiffCommand(),
 		r.newMRFilesCommand(),
 		r.newMRCommentCommand(),
+		r.newMRChecksCommand(),
+		r.newMRCommentEditCommand(),
 		r.newMRResolveCommentCommand("resolve-comment", true),
 		r.newMRResolveCommentCommand("unresolve-comment", false),
 		r.newMRReviewCommand("approve", yunxiao.ReviewDecisionApprove),
@@ -264,26 +269,113 @@ func (r *Root) newMRCommentCommand() *cobra.Command {
 	return cmd
 }
 
+func (r *Root) newMRChecksCommand() *cobra.Command {
+	var patchSetID string
+	cmd := &cobra.Command{
+		Use:   "checks <mr>",
+		Short: "Read native CI checks for a merge request patchset",
+		Args:  requireArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if cmd.Flags().Changed("patch-set") && strings.TrimSpace(patchSetID) == "" {
+				return fmt.Errorf("patch-set is empty")
+			}
+			repo, organization, _, err := r.defaultRepository(cmd.Context())
+			if err != nil {
+				return err
+			}
+			result, err := r.services.MR.GetMergeRequestChecks(cmd.Context(), yunxiao.MergeRequestChecksRequest{
+				Organization: organization, RepositoryID: repo, MergeRequestID: args[0], PatchSetBizID: patchSetID,
+			})
+			if err != nil {
+				fmt.Fprintf(r.io.ErrOut, "MR !%s CI checks (patchset %s)\n", args[0], yunxiao.Unknown(patchSetID))
+				return err
+			}
+			return r.renderer.RenderDetail(result, output.MergeRequestChecksDetail(result), r.renderOptions())
+		},
+	}
+	cmd.Flags().StringVar(&patchSetID, "patch-set", "", "Patchset business ID (defaults to latest source)")
+	return cmd
+}
+
+func (r *Root) newMRCommentEditCommand() *cobra.Command {
+	var body, bodyFile string
+	cmd := &cobra.Command{
+		Use:   "comment-edit <mr> <comment>",
+		Short: "Edit an existing merge request comment",
+		Args:  requireArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if cmd.Flags().Changed("body") && cmd.Flags().Changed("body-file") {
+				return fmt.Errorf("use only one of --body and --body-file")
+			}
+			if bodyFile != "" {
+				var data []byte
+				var err error
+				if bodyFile == "-" {
+					data, err = io.ReadAll(r.io.In)
+				} else {
+					data, err = os.ReadFile(bodyFile)
+				}
+				if err != nil {
+					return fmt.Errorf("read comment body: %w", err)
+				}
+				body = string(data)
+			}
+			if strings.TrimSpace(body) == "" || strings.TrimSpace(args[0]) == "" || strings.TrimSpace(args[1]) == "" {
+				return fmt.Errorf("MR ID, comment ID and nonempty body are required")
+			}
+			if _, err := output.SelectFields(yunxiao.CommentUpdateResult{}, r.renderOptions().JSONFields); err != nil {
+				return err
+			}
+			repo, organization, _, err := r.defaultRepository(cmd.Context())
+			if err != nil {
+				return err
+			}
+			result, err := r.services.MR.UpdateMergeRequestComment(cmd.Context(), yunxiao.UpdateMergeRequestCommentRequest{
+				Organization: organization, RepositoryID: repo, MergeRequestID: args[0],
+				CommentID: args[1], Content: &body,
+			})
+			if err != nil {
+				fmt.Fprintf(r.io.ErrOut, "MR !%s comment %s (edit)\n", args[0], args[1])
+				return err
+			}
+			summary := fmt.Sprintf("✓ Edited comment %s on merge request !%s\n", result.ID, args[0])
+			return r.renderer.RenderText(result, summary, r.renderOptions())
+		},
+	}
+	cmd.Flags().StringVarP(&body, "body", "b", "", "New comment body")
+	cmd.Flags().StringVarP(&bodyFile, "body-file", "F", "", "Read comment body from a file or - for stdin")
+	return cmd
+}
+
 func (r *Root) newMRResolveCommentCommand(name string, resolved bool) *cobra.Command {
 	return &cobra.Command{
 		Use:   name + " <mr> <comment>",
 		Short: name + " a merge request comment",
 		Args:  requireArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if strings.TrimSpace(args[0]) == "" || strings.TrimSpace(args[1]) == "" {
+				return fmt.Errorf("MR and comment IDs are required")
+			}
+			if _, err := output.SelectFields(yunxiao.CommentUpdateResult{}, r.renderOptions().JSONFields); err != nil {
+				return err
+			}
 			repo, organization, _, err := r.defaultRepository(cmd.Context())
 			if err != nil {
 				return err
 			}
-			result, err := r.services.MR.ResolveMergeRequestComment(cmd.Context(), yunxiao.ResolveMergeRequestCommentRequest{Organization: organization, RepositoryID: repo, MergeRequestID: args[0], CommentID: args[1], Resolved: resolved})
+			result, err := r.services.MR.ResolveMergeRequestComment(cmd.Context(), yunxiao.ResolveMergeRequestCommentRequest{
+				Organization: organization, RepositoryID: repo, MergeRequestID: args[0],
+				CommentID: args[1], Resolved: resolved,
+			})
 			if err != nil {
+				fmt.Fprintf(r.io.ErrOut, "MR !%s comment %s (%s)\n", args[0], args[1], name)
 				return err
 			}
-			if resolved {
-				fmt.Fprintf(r.io.Out, "✓ Resolved comment %s on merge request !%s\n", result.ID, args[0])
-			} else {
-				fmt.Fprintf(r.io.Out, "✓ Marked comment %s as unresolved on merge request !%s\n", result.ID, args[0])
+			summary := fmt.Sprintf("✓ Resolved comment %s on merge request !%s\n", result.ID, args[0])
+			if !resolved {
+				summary = fmt.Sprintf("✓ Marked comment %s as unresolved on merge request !%s\n", result.ID, args[0])
 			}
-			return nil
+			return r.renderer.RenderText(result, summary, r.renderOptions())
 		},
 	}
 }
@@ -375,8 +467,17 @@ func (r *Root) newMRStatusCommand() *cobra.Command {
 				{Name: "Review", Value: yunxiao.Unknown(mr.ReviewStatus)},
 				{Name: "Conflicts", Value: yunxiao.YesNoUnknown(mr.HasConflicts)},
 				{Name: "Pipeline", Value: yunxiao.Unknown(mr.PipelineStatus)},
+				{Name: "Requirements", Value: yunxiao.YesNoUnknown(mr.AllRequirementsPass)},
+				{Name: "Server mergeable", Value: yunxiao.YesNoUnknown(mr.ServerMergeable)},
+				{Name: "Reasons", Value: yunxiao.Unknown(strings.Join(mr.MergeabilityReasons, ", "))},
+				{Name: "Checks", Value: fmt.Sprintf("yunxiao mr checks %q --organization %q --repo %q", args[0], organization, repo)},
 			}}
-			return r.renderer.RenderDetail(result, detail, r.renderOptions())
+			if mr.ConflictCheckStatus != nil {
+				detail.Fields = append(detail.Fields, output.DetailField{Name: "Conflict check", Value: *mr.ConflictCheckStatus})
+			}
+			options := r.renderOptions()
+			options.JSONFieldFallback = "mergeRequest"
+			return r.renderer.RenderDetail(result, detail, options)
 		},
 	}
 }

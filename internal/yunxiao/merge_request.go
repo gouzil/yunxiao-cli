@@ -19,7 +19,9 @@ type MergeRequestService interface {
 	GetMergeRequestDiff(ctx context.Context, request GetMergeRequestDiffRequest) (MergeRequestDiffResult, error)
 	ListMergeRequestFiles(ctx context.Context, request ListMergeRequestFilesRequest) (MergeRequestFileListResult, error)
 	CommentMergeRequest(ctx context.Context, request CommentMergeRequestRequest) (CommentResult, error)
-	ResolveMergeRequestComment(ctx context.Context, request ResolveMergeRequestCommentRequest) (CommentResult, error)
+	ResolveMergeRequestComment(ctx context.Context, request ResolveMergeRequestCommentRequest) (CommentUpdateResult, error)
+	UpdateMergeRequestComment(ctx context.Context, request UpdateMergeRequestCommentRequest) (CommentUpdateResult, error)
+	GetMergeRequestChecks(ctx context.Context, request MergeRequestChecksRequest) (MergeRequestChecksResult, error)
 	ReviewMergeRequest(ctx context.Context, request ReviewMergeRequestRequest) (ReviewResult, error)
 	MergeMergeRequest(ctx context.Context, request MergeRequestActionRequest) (MergeRequestActionResult, error)
 	CloseMergeRequest(ctx context.Context, request MergeRequestActionRequest) (MergeRequestActionResult, error)
@@ -28,24 +30,28 @@ type MergeRequestService interface {
 }
 
 type MergeRequest struct {
-	ID              string   `json:"id"`
-	IID             string   `json:"iid"`
-	ProjectID       string   `json:"projectId"`
-	SourceProjectID string   `json:"sourceProjectId"`
-	TargetProjectID string   `json:"targetProjectId"`
-	Title           string   `json:"title"`
-	Description     string   `json:"description"`
-	State           string   `json:"state"`
-	Author          string   `json:"author"`
-	SourceBranch    string   `json:"sourceBranch"`
-	TargetBranch    string   `json:"targetBranch"`
-	ReviewStatus    string   `json:"reviewStatus"`
-	Mergeable       *bool    `json:"mergeable"`
-	HasConflicts    *bool    `json:"hasConflicts"`
-	PipelineStatus  string   `json:"pipelineStatus"`
-	Labels          []string `json:"labels"`
-	WebURL          string   `json:"webUrl"`
-	UpdatedAt       string   `json:"updatedAt"`
+	ID                  string   `json:"id"`
+	IID                 string   `json:"iid"`
+	ProjectID           string   `json:"projectId"`
+	SourceProjectID     string   `json:"sourceProjectId"`
+	TargetProjectID     string   `json:"targetProjectId"`
+	Title               string   `json:"title"`
+	Description         string   `json:"description"`
+	State               string   `json:"state"`
+	Author              string   `json:"author"`
+	SourceBranch        string   `json:"sourceBranch"`
+	TargetBranch        string   `json:"targetBranch"`
+	ReviewStatus        string   `json:"reviewStatus"`
+	Mergeable           *bool    `json:"mergeable"`
+	ServerMergeable     *bool    `json:"serverMergeable"`
+	AllRequirementsPass *bool    `json:"allRequirementsPass"`
+	ConflictCheckStatus *string  `json:"conflictCheckStatus"`
+	MergeabilityReasons []string `json:"mergeabilityReasons"`
+	HasConflicts        *bool    `json:"hasConflicts"`
+	PipelineStatus      string   `json:"pipelineStatus"`
+	Labels              []string `json:"labels"`
+	WebURL              string   `json:"webUrl"`
+	UpdatedAt           string   `json:"updatedAt"`
 }
 
 func (m *MergeRequest) UnmarshalJSON(data []byte) error {
@@ -54,25 +60,36 @@ func (m *MergeRequest) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	*m = MergeRequest{
-		ID:              first(raw.ID, raw.MRBizID, raw.BizID),
-		IID:             first(raw.IID, string(raw.LocalID)),
-		ProjectID:       string(raw.ProjectID),
-		SourceProjectID: string(raw.SourceProjectID),
-		TargetProjectID: string(raw.TargetProjectID),
-		Title:           raw.Title,
-		Description:     raw.Description,
-		State:           first(raw.State, raw.Status),
-		Author:          raw.Author.Name,
-		SourceBranch:    raw.SourceBranch,
-		TargetBranch:    raw.TargetBranch,
-		ReviewStatus:    first(raw.ReviewStatus, reviewSummary(raw.UnResolvedCommentCount, raw.TotalCommentCount, raw.Reviewers)),
-		Mergeable:       firstBool(raw.Mergeable, raw.AllRequirementsPass),
-		HasConflicts:    firstBool(raw.HasConflicts, raw.HasConflict, conflictCheckStatusBool(raw.ConflictCheckStatus)),
-		PipelineStatus:  first(raw.PipelineStatus, raw.LastPipeline.Status, raw.LastPipeline.PipelineStatus),
-		Labels:          raw.Labels,
-		WebURL:          first(raw.DetailURL, raw.WebURL),
-		UpdatedAt:       first(raw.UpdatedAt, raw.UpdateTime),
+		ID:                  first(raw.ID, raw.MRBizID, raw.BizID),
+		IID:                 first(raw.IID, string(raw.LocalID)),
+		ProjectID:           string(raw.ProjectID),
+		SourceProjectID:     string(raw.SourceProjectID),
+		TargetProjectID:     string(raw.TargetProjectID),
+		Title:               raw.Title,
+		Description:         raw.Description,
+		State:               first(raw.State, raw.Status),
+		Author:              raw.Author.Name,
+		SourceBranch:        raw.SourceBranch,
+		TargetBranch:        raw.TargetBranch,
+		ReviewStatus:        first(raw.ReviewStatus, reviewSummary(raw.UnResolvedCommentCount, raw.TotalCommentCount, raw.Reviewers)),
+		ServerMergeable:     raw.Mergeable,
+		AllRequirementsPass: raw.AllRequirementsPass,
+		HasConflicts:        firstBool(raw.HasConflicts, raw.HasConflict, conflictCheckStatusBool(raw.ConflictCheckStatus)),
+		PipelineStatus:      first(raw.PipelineStatus, raw.LastPipeline.Status, raw.LastPipeline.PipelineStatus),
+		Labels:              raw.Labels,
+		WebURL:              first(raw.DetailURL, raw.WebURL),
+		UpdatedAt:           first(raw.UpdatedAt, raw.UpdateTime),
 	}
+	if raw.ConflictCheckStatus != "" {
+		m.ConflictCheckStatus = &raw.ConflictCheckStatus
+	}
+	if conflict := conflictCheckStatusBool(raw.ConflictCheckStatus); conflict != nil && *conflict {
+		m.HasConflicts = conflict
+	}
+	if raw.HasConflict != nil && *raw.HasConflict {
+		m.HasConflicts = raw.HasConflict
+	}
+	m.Mergeable, m.MergeabilityReasons = mergeability(m)
 	return nil
 }
 
@@ -407,31 +424,52 @@ type mergeRequestDiffResponse struct {
 }
 
 type mergeRequestPatchSet struct {
-	ID        string `json:"patchSetBizId"`
-	ItemType  string `json:"relatedMergeItemType"`
-	VersionNo int    `json:"versionNo"`
+	ID         string `json:"patchSetBizId"`
+	ItemType   string `json:"relatedMergeItemType"`
+	VersionNo  *int   `json:"versionNo"`
+	Version    *int   `json:"version"`
+	PatchSetNo *int   `json:"patchSetNo"`
+	CommitID   string `json:"commitId"`
+	CreatedAt  string `json:"createdAt"`
+	CreateTime string `json:"createTime"`
+	UpdatedAt  string `json:"updatedAt"`
+	UpdateTime string `json:"updateTime"`
 }
 
 type mergeRequestPatchSetResponse struct {
-	Data    []mergeRequestPatchSet `json:"data"`
-	Result  []mergeRequestPatchSet `json:"result"`
-	Items   []mergeRequestPatchSet `json:"items"`
-	Records []mergeRequestPatchSet `json:"records"`
+	Data []mergeRequestPatchSet `json:"data"`
 }
 
 func (r *mergeRequestPatchSetResponse) UnmarshalJSON(data []byte) error {
+	r.Data = nil
 	patches := []mergeRequestPatchSet{}
-	if err := json.Unmarshal(data, &patches); err == nil {
+	if err := json.Unmarshal(data, &patches); err == nil && patches != nil {
 		r.Data = patches
 		return nil
 	}
-	type wrapped mergeRequestPatchSetResponse
-	value := wrapped{}
-	if err := json.Unmarshal(data, &value); err != nil {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
 		return err
 	}
-	*r = mergeRequestPatchSetResponse(value)
-	return nil
+	if string(fields["success"]) == "false" || string(fields["result"]) == "false" {
+		return fmt.Errorf("merge request patchset query failed")
+	}
+	for _, key := range []string{"data", "result", "body", "items", "records", "patchSets", "patchsets", "list"} {
+		value := strings.TrimSpace(string(fields[key]))
+		if !strings.HasPrefix(value, "[") && !strings.HasPrefix(value, "{") {
+			continue
+		}
+		if err := json.Unmarshal([]byte(value), r); err != nil {
+			return err
+		}
+		if len(r.Data) > 0 {
+			return nil
+		}
+	}
+	if r.Data != nil {
+		return nil
+	}
+	return fmt.Errorf("merge request patchset response contains no list")
 }
 
 type commentResponse struct {
@@ -543,25 +581,19 @@ func (s ClientServices) ListMergeRequestFiles(ctx context.Context, request ListM
 }
 
 func (s ClientServices) mergeRequestPatchSetIDs(ctx context.Context, organization string, repositoryID string, mergeRequestID string) (string, string, error) {
-	response := mergeRequestPatchSetResponse{}
-	_, err := s.client.Do(ctx, api.Request{Method: http.MethodGet, Path: mergeRequestRepositoryPath(organization, repositoryID, pathf("changeRequests/%s/diffs/patches", mergeRequestID))}, &response)
+	patches, err := s.listMergeRequestPatchSets(ctx, organization, repositoryID, mergeRequestID)
 	if err != nil {
 		return "", "", err
 	}
-	fromPatchSetID := ""
-	toPatchSetID := ""
-	for _, patch := range firstMergeRequestPatchSets(response.Data, response.Result, response.Items, response.Records) {
-		switch strings.ToUpper(patch.ItemType) {
-		case "MERGE_TARGET":
-			fromPatchSetID = patch.ID
-		case "MERGE_SOURCE":
-			toPatchSetID = patch.ID
-		}
+	target, err := latestMergePatchSet(patches, "MERGE_TARGET", "TARGET")
+	if err != nil {
+		return "", "", fmt.Errorf("merge request %s target patchset: %w", mergeRequestID, err)
 	}
-	if fromPatchSetID == "" || toPatchSetID == "" {
-		return "", "", fmt.Errorf("merge request %s has no comparable patch sets", mergeRequestID)
+	source, err := latestMergePatchSet(patches, "MERGE_SOURCE", "SOURCE")
+	if err != nil {
+		return "", "", fmt.Errorf("merge request %s source patchset: %w", mergeRequestID, err)
 	}
-	return fromPatchSetID, toPatchSetID, nil
+	return target.ID, source.ID, nil
 }
 
 func (s ClientServices) CommentMergeRequest(ctx context.Context, request CommentMergeRequestRequest) (CommentResult, error) {
@@ -622,16 +654,14 @@ func (s ClientServices) CommentMergeRequest(ctx context.Context, request Comment
 	return result, nil
 }
 
-func (s ClientServices) ResolveMergeRequestComment(ctx context.Context, request ResolveMergeRequestCommentRequest) (CommentResult, error) {
-	body, err := api.EncodeJSONBody(map[string]bool{"resolved": request.Resolved})
-	if err != nil {
-		return CommentResult{}, err
-	}
-	meta, err := s.client.Do(ctx, api.Request{Method: http.MethodPut, Path: mergeRequestRepositoryPath(request.Organization, request.RepositoryID, pathf("changeRequests/%s/comments/%s", request.MergeRequestID, request.CommentID)), Body: body}, nil)
-	if err != nil {
-		return CommentResult{}, err
-	}
-	return CommentResult{ID: request.CommentID, Meta: meta}, nil
+func (s ClientServices) ResolveMergeRequestComment(ctx context.Context, request ResolveMergeRequestCommentRequest) (CommentUpdateResult, error) {
+	return s.UpdateMergeRequestComment(ctx, UpdateMergeRequestCommentRequest{
+		Organization:   request.Organization,
+		RepositoryID:   request.RepositoryID,
+		MergeRequestID: request.MergeRequestID,
+		CommentID:      request.CommentID,
+		Resolved:       &request.Resolved,
+	})
 }
 
 func (s ClientServices) ReviewMergeRequest(ctx context.Context, request ReviewMergeRequestRequest) (ReviewResult, error) {
@@ -768,15 +798,6 @@ func firstInt(values ...int) int {
 }
 
 func firstMergeRequests(values ...[]MergeRequest) []MergeRequest {
-	for _, value := range values {
-		if len(value) > 0 {
-			return value
-		}
-	}
-	return nil
-}
-
-func firstMergeRequestPatchSets(values ...[]mergeRequestPatchSet) []mergeRequestPatchSet {
 	for _, value := range values {
 		if len(value) > 0 {
 			return value

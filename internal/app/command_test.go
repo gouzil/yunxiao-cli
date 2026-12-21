@@ -673,6 +673,8 @@ type fakeCommandService struct {
 	searchMergeRequestsRequest        yunxiao.SearchMergeRequestsRequest
 	commentMergeRequestRequest        yunxiao.CommentMergeRequestRequest
 	resolveMergeRequestCommentRequest yunxiao.ResolveMergeRequestCommentRequest
+	updateMergeRequestCommentRequest  yunxiao.UpdateMergeRequestCommentRequest
+	mergeRequestChecksRequest         yunxiao.MergeRequestChecksRequest
 	rawAPIRequest                     yunxiao.RawAPIRequest
 }
 
@@ -834,9 +836,23 @@ func (f *fakeCommandService) CommentMergeRequest(ctx context.Context, request yu
 	return yunxiao.CommentResult{ID: "comment-1"}, nil
 }
 
-func (f *fakeCommandService) ResolveMergeRequestComment(ctx context.Context, request yunxiao.ResolveMergeRequestCommentRequest) (yunxiao.CommentResult, error) {
+func (f *fakeCommandService) ResolveMergeRequestComment(ctx context.Context, request yunxiao.ResolveMergeRequestCommentRequest) (yunxiao.CommentUpdateResult, error) {
 	f.resolveMergeRequestCommentRequest = request
-	return yunxiao.CommentResult{ID: request.CommentID}, nil
+	action := "unresolve"
+	if request.Resolved {
+		action = "resolve"
+	}
+	return yunxiao.CommentUpdateResult{ID: request.CommentID, MergeRequestID: request.MergeRequestID, Action: action, Result: true, Resolved: &request.Resolved}, nil
+}
+
+func (f *fakeCommandService) UpdateMergeRequestComment(ctx context.Context, request yunxiao.UpdateMergeRequestCommentRequest) (yunxiao.CommentUpdateResult, error) {
+	f.updateMergeRequestCommentRequest = request
+	return yunxiao.CommentUpdateResult{ID: request.CommentID, MergeRequestID: request.MergeRequestID, Action: "edit", Result: true}, nil
+}
+
+func (f *fakeCommandService) GetMergeRequestChecks(ctx context.Context, request yunxiao.MergeRequestChecksRequest) (yunxiao.MergeRequestChecksResult, error) {
+	f.mergeRequestChecksRequest = request
+	return yunxiao.MergeRequestChecksResult{PatchSetBizID: request.PatchSetBizID, CheckList: []map[string]any{{"taskName": "ci", "required": false}}}, nil
 }
 
 func (f *fakeCommandService) ReviewMergeRequest(ctx context.Context, request yunxiao.ReviewMergeRequestRequest) (yunxiao.ReviewResult, error) {
@@ -1026,4 +1042,81 @@ func (f *fakeExtensionManager) Create(ctx context.Context, name string, template
 
 func (f *fakeExtensionManager) UpdateDir(name string) string {
 	return ""
+}
+
+func TestMRCommentEditReadsStdinAndReturnsJSON(t *testing.T) {
+	service := &fakeCommandService{}
+	root, out := newCommandTestRoot(t, yunxiao.ServiceSet{Repo: service, MR: service})
+	content := " first\n\nlast\n"
+	root.io.In = strings.NewReader(content)
+	if err := root.Execute(context.Background(), []string{
+		"mr", "comment-edit", "3", "comment", "--body-file", "-", "--json", "mergeRequestId,commentId,action,result,resolved",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if service.updateMergeRequestCommentRequest.Content == nil || *service.updateMergeRequestCommentRequest.Content != content {
+		t.Fatalf("request=%#v", service.updateMergeRequestCommentRequest)
+	}
+	var receipt map[string]any
+	if err := json.Unmarshal(out.Bytes(), &receipt); err != nil {
+		t.Fatal(err)
+	}
+	if receipt["action"] != "edit" || receipt["commentId"] != "comment" || receipt["result"] != true ||
+		receipt["resolved"] != nil {
+		t.Fatalf("receipt=%#v", receipt)
+	}
+}
+
+func TestMRCommentEditRejectsInvalidBodyBeforeUpdate(t *testing.T) {
+	for _, args := range [][]string{
+		{"--body", " \n"},
+		{"--body", "new", "--body-file", "-"},
+	} {
+		service := &fakeCommandService{}
+		root, _ := newCommandTestRoot(t, yunxiao.ServiceSet{Repo: service, MR: service})
+		command := append([]string{"mr", "comment-edit", "3", "comment"}, args...)
+		if err := root.Execute(context.Background(), command); err == nil {
+			t.Fatalf("expected validation error for %v", args)
+		}
+		if service.updateMergeRequestCommentRequest.Content != nil {
+			t.Fatalf("unexpected update: %#v", service.updateMergeRequestCommentRequest)
+		}
+	}
+}
+
+func TestMRUnresolveJSONPreservesFalse(t *testing.T) {
+	service := &fakeCommandService{}
+	root, out := newCommandTestRoot(t, yunxiao.ServiceSet{Repo: service, MR: service})
+	if err := root.Execute(context.Background(), []string{
+		"mr", "unresolve-comment", "3", "comment", "--json", "mergeRequestId,commentId,action,result,resolved",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var receipt map[string]any
+	if err := json.Unmarshal(out.Bytes(), &receipt); err != nil {
+		t.Fatal(err)
+	}
+	if receipt["action"] != "unresolve" || receipt["resolved"] != false || receipt["result"] != true {
+		t.Fatalf("receipt=%#v", receipt)
+	}
+}
+
+func TestMRChecksCommandSelectsPatchSetAndJSON(t *testing.T) {
+	service := &fakeCommandService{}
+	root, out := newCommandTestRoot(t, yunxiao.ServiceSet{Repo: service, MR: service})
+	if err := root.Execute(context.Background(), []string{
+		"mr", "checks", "3", "--patch-set", "PS_CI", "--json", "patchSetBizId,latest,checkList,commitStatuses",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if service.mergeRequestChecksRequest.PatchSetBizID != "PS_CI" {
+		t.Fatalf("request=%#v", service.mergeRequestChecksRequest)
+	}
+	var result map[string]any
+	if err := json.Unmarshal(out.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result["patchSetBizId"] != "PS_CI" || result["latest"] != nil || result["commitStatuses"] != nil {
+		t.Fatalf("result=%#v", result)
+	}
 }

@@ -46,11 +46,12 @@ type PageInfo struct {
 }
 
 type Request struct {
-	Method  string       `json:"method"`
-	Path    string       `json:"path"`
-	Query   []QueryParam `json:"query,omitempty"`
-	Headers []Header     `json:"headers,omitempty"`
-	Body    []byte       `json:"-"`
+	Method     string       `json:"method"`
+	Path       string       `json:"path"`
+	Query      []QueryParam `json:"query,omitempty"`
+	Headers    []Header     `json:"headers,omitempty"`
+	Body       []byte       `json:"-"`
+	NoRedirect bool         `json:"-"`
 }
 
 type ResponseMeta struct {
@@ -191,7 +192,15 @@ func (c *Client) doOnce(ctx context.Context, request Request, out any) (Response
 	if c.debug && c.debugOut != nil {
 		fmt.Fprintf(c.debugOut, "> %s %s\n", httpRequest.Method, redactURL(httpRequest.URL.String()))
 	}
-	response, err := c.httpClient.Do(httpRequest)
+	httpClient := c.httpClient
+	if request.NoRedirect {
+		client := *httpClient
+		client.CheckRedirect = func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		}
+		httpClient = &client
+	}
+	response, err := httpClient.Do(httpRequest)
 	if err != nil {
 		return ResponseMeta{}, err
 	}
