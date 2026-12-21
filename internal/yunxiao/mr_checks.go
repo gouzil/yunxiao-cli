@@ -169,6 +169,7 @@ func decodeMergeRequestChecks(body []byte) (MergeRequestChecksResult, error) {
 		if err := json.Unmarshal(body, &fields); err != nil || fields == nil {
 			return MergeRequestChecksResult{}, fmt.Errorf("invalid CI checks response")
 		}
+		normalizeCIFields(fields)
 		for _, key := range []string{"success", "result"} {
 			if string(fields[key]) == "false" {
 				return MergeRequestChecksResult{}, fmt.Errorf("CI checks business result is false")
@@ -200,8 +201,12 @@ func decodeMergeRequestChecks(body []byte) (MergeRequestChecksResult, error) {
 		}
 		for _, key := range []string{"checkList", "checkRuns", "checkStatInfo", "commitStatuses", "latest", "status", "itemCount", "displayType"} {
 			if _, exists := fields[key]; exists {
+				canonicalBody, err := json.Marshal(fields)
+				if err != nil {
+					return MergeRequestChecksResult{}, err
+				}
 				result := MergeRequestChecksResult{}
-				decoder := json.NewDecoder(bytes.NewReader(body))
+				decoder := json.NewDecoder(bytes.NewReader(canonicalBody))
 				decoder.UseNumber()
 				if err := decoder.Decode(&result); err != nil {
 					return MergeRequestChecksResult{}, fmt.Errorf("invalid CI checks response: %w", err)
@@ -211,13 +216,43 @@ func decodeMergeRequestChecks(body []byte) (MergeRequestChecksResult, error) {
 						if row == nil {
 							return MergeRequestChecksResult{}, fmt.Errorf("invalid null CI check item")
 						}
+						normalizeCIFields(row)
 					}
 				}
+				normalizeCIFields(result.CheckRuns)
+				normalizeCIFields(result.CheckStatInfo)
 				result.PatchSetBizID = reportedPatchSet
 				return result, nil
 			}
 		}
 		return MergeRequestChecksResult{}, fmt.Errorf("CI checks response contains no check data")
+	}
+}
+
+// The live endpoint uses snake_case; expose known fields consistently and retain unknown fields.
+func normalizeCIFields[T any](fields map[string]T) {
+	for _, alias := range [][2]string{
+		{"patch_set_biz_id", "patchSetBizId"}, {"patchset_biz_id", "patchSetBizId"},
+		{"check_list", "checkList"}, {"check_runs", "checkRuns"},
+		{"check_stat_info", "checkStatInfo"}, {"commit_statuses", "commitStatuses"},
+		{"display_type", "displayType"}, {"item_count", "itemCount"},
+		{"task_name", "taskName"}, {"build_id", "buildId"}, {"build_url", "buildUrl"},
+		{"pipeline_id", "pipelineId"}, {"ci_test_check_type", "ciTestCheckType"},
+		{"blocker_count", "blockerCount"}, {"critical_count", "criticalCount"}, {"major_count", "majorCount"},
+		{"gate_list", "gateList"}, {"code_review_method", "codeReviewMethod"}, {"scan_method", "scanMethod"},
+		{"target_url", "targetUrl"}, {"project_id", "projectId"},
+		{"created_at", "createdAt"}, {"updated_at", "updatedAt"}, {"consume_time", "consumeTime"},
+		{"trigger_user", "triggerUser"},
+		{"grouped_check_runs", "groupedCheckRuns"}, {"tiled_check_runs", "tiledCheckRuns"},
+		{"error_count", "errorCount"}, {"failure_count", "failureCount"}, {"in_progress_count", "inProgressCount"},
+		{"running_count", "runningCount"}, {"success_count", "successCount"},
+	} {
+		if value, exists := fields[alias[0]]; exists {
+			if _, canonical := fields[alias[1]]; !canonical {
+				fields[alias[1]] = value
+			}
+			delete(fields, alias[0])
+		}
 	}
 }
 

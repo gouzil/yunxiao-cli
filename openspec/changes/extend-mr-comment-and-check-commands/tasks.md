@@ -13,7 +13,7 @@
 
 ## 3. P1 · 已有评论更新与回执
 
-- [x] 3.1 实现共享评论更新请求模型与服务方法，content 和 resolved 为可选独立字段，确保 false 正确编码且编辑 payload 仅含 content。解析业务 result 并分类错误/不确定结果。
+- [x] 3.1 实现共享评论更新请求模型与服务方法，确保 false 正确编码且编辑 payload 仅含 content，解决类操作按真实接口要求预读并携带原正文。解析业务 result 并分类错误/不确定结果。
 - [x] 3.2 在已有命令注册位置新增 `mr comment-edit <mr> <comment>`，支持互斥的 `--body` 与 `--body-file`（含标准输入），校验正文和目标，保持传递正文的字节与换行。
 - [x] 3.3 将 resolve/unresolve 接入共享服务和 renderer，保留其文本成功摘要，提供 edit/resolve/unresolve 的 mergeRequestId、commentId、action、result、resolved 结构化回执。
 - [x] 3.4 覆盖 PUT 路径、三种确切 payload、文本与 JSON 回执、stdin、空正文、业务 result=false、回执缺失及网络异常测试。断言非 GET/HEAD 写入仍为单次，并回归原评论、附图及评审流程。
@@ -23,6 +23,6 @@
 - [x] 4.1 更新 README、command-reference、api-services、output-contracts 和对应 skill 命令引用，说明版本选择、JSON 字段、未知状态和写入结果确认。
 - [x] 4.2 运行 `go test ./...`、`go vet ./...` 和现有格式/静态检查。本地构建同一宿主版本，检查新命令 help 以及解决/重开的 JSON 输出。
 - [x] 4.3 使用 loopback fixture 向配套 yunxiao-llm change 提供 checks 和评论更新回执契约，验证新旧宿主的能力边界及显式版本参数。
-- [ ] 4.4 在独立测试 MR 核对实际源版本检查、原生 CI 返回形状及评论更新业务结果（写入目标为明确指定的测试 MR），记录实测响应和配套宿主功能版本。
+- [x] 4.4 在独立测试 MR 核对实际源版本检查、原生 CI 返回形状及评论更新业务结果（写入目标为明确指定的测试 MR），记录实测响应和配套宿主功能版本。
 
-本轮按确认的范围进行本地端到端联调。4.4 实际云效验证待指定测试 MR 后执行。
+本轮使用本地宿主构建及用户指定真实 MR 完成验证。已验证原生 CI snake_case 映射、临时草稿的编辑/解决/重开、业务回执和读回；删除草稿后评论计数恢复。真实写入限于临时草稿，其他作者评论的写入权限未作在线验证。

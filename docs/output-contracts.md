@@ -26,6 +26,7 @@
 
 `mr checks` 支持 `patchSetBizId,latest,status,itemCount,checkList,checkRuns,checkStatInfo,commitStatuses,displayType`。
 数组明确为空时为 `[]`，缺失值为 `null`。检查项保留原生标识和字段。
+云效接口返回的已知 snake_case 字段统一映射到这些 camelCase 字段，未知字段按返回值保留。
 `mr view` 和 `mr status` 的 `allRequirementsPass`、`conflictCheckStatus`、`serverMergeable`、
 `mergeabilityReasons` 与推导的 `mergeable` 一起表达已知证据和未知状态。
 

@@ -39,6 +39,30 @@ func TestMergeRequestChecksUsesExplicitPatchSetAndPreservesFields(t *testing.T) 
 	}
 }
 
+func TestMergeRequestChecksAcceptsLiveSnakeCaseFields(t *testing.T) {
+	result, err := decodeMergeRequestChecks([]byte(`{
+		"latest":true,"check_list":[{"build_id":42,"build_url":"https://flow.example.com/builds/42",
+		"ci_test_check_type":"FLOW","invalid":false,"pipeline_id":9007199254740993,
+		"required":false,"state":"FAIL","task_name":"test-pipeline","future_field":"preserved"}],
+		"check_runs":null,"check_stat_info":{"error_count":0,"failure_count":1},"commit_statuses":[],
+		"display_type":"DISPLAY_CHECK_RUN_RECORD","item_count":1}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Latest == nil || !*result.Latest || result.ItemCount == nil || *result.ItemCount != 1 ||
+		result.DisplayType == nil || *result.DisplayType != "DISPLAY_CHECK_RUN_RECORD" ||
+		len(result.CheckList) != 1 || result.CommitStatuses == nil || result.CheckRuns != nil ||
+		result.CheckStatInfo["failureCount"] != json.Number("1") {
+		t.Fatalf("result=%#v", result)
+	}
+	row := result.CheckList[0]
+	if row["taskName"] != "test-pipeline" || row["pipelineId"] != json.Number("9007199254740993") ||
+		row["buildUrl"] != "https://flow.example.com/builds/42" || row["required"] != false ||
+		row["invalid"] != false || row["future_field"] != "preserved" {
+		t.Fatalf("check=%#v", row)
+	}
+}
+
 func TestMergeRequestChecksSelectsSourceVersionWithoutListOrder(t *testing.T) {
 	for _, tc := range []struct {
 		name, patches, want string
@@ -128,12 +152,21 @@ func TestCommentUpdatePayloadsAndReceipt(t *testing.T) {
 		want     string
 	}{
 		{"edit", &content, nil, `{"content":" first line\n\nsecond line\n"}`},
-		{"resolve", nil, BoolPtr(true), `{"resolved":true}`},
-		{"unresolve", nil, BoolPtr(false), `{"resolved":false}`},
+		{"resolve", nil, BoolPtr(true), `{"content":" first line\n\nsecond line\n","resolved":true}`},
+		{"unresolve", nil, BoolPtr(false), `{"content":" first line\n\nsecond line\n","resolved":false}`},
 	} {
 		t.Run(tc.action, func(t *testing.T) {
-			calls := 0
+			calls, lookups := 0, 0
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/changeRequests/128/comments/list") {
+					lookups++
+					data, _ := io.ReadAll(r.Body)
+					if string(data) != `{"comment_biz_id_list":["comment"]}` {
+						t.Errorf("lookup body=%s", data)
+					}
+					fmt.Fprint(w, `{"data":{"comments":[{"comment_biz_id":"comment","content":" first line\n\nsecond line\n"}]}}`)
+					return
+				}
 				calls++
 				if r.Method != http.MethodPut || !strings.HasSuffix(r.URL.Path, "/changeRequests/128/comments/comment") {
 					t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
@@ -155,6 +188,9 @@ func TestCommentUpdatePayloadsAndReceipt(t *testing.T) {
 				(result.Resolved != nil && *result.Resolved != *tc.resolved) {
 				t.Fatalf("calls=%d result=%#v err=%v", calls, result, err)
 			}
+			if (tc.resolved == nil && lookups != 0) || (tc.resolved != nil && lookups != 1) {
+				t.Fatalf("unexpected lookup count %d", lookups)
+			}
 		})
 	}
 }
@@ -172,6 +208,10 @@ func TestCommentUpdateFailureDoesNotRetry(t *testing.T) {
 		t.Run(fmt.Sprint(tc.code, tc.body), func(t *testing.T) {
 			calls := 0
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodPost {
+					fmt.Fprint(w, `[{"comment_biz_id":"comment","content":"original"}]`)
+					return
+				}
 				calls++
 				w.WriteHeader(tc.code)
 				fmt.Fprint(w, tc.body)
@@ -201,10 +241,35 @@ func TestCommentUpdateDoesNotRepeatPUTOnRedirect(t *testing.T) {
 	}))
 	defer server.Close()
 	service := NewClientServices(api.NewClient(api.ClientOptions{Endpoint: server.URL}))
+	content := "updated"
 	_, err := service.UpdateMergeRequestComment(context.Background(), UpdateMergeRequestCommentRequest{
-		Organization: "org", RepositoryID: "42", MergeRequestID: "128", CommentID: "comment", Resolved: BoolPtr(true),
+		Organization: "org", RepositoryID: "42", MergeRequestID: "128", CommentID: "comment", Content: &content,
 	})
 	if err == nil || !strings.Contains(err.Error(), "outcome unknown") || calls != 1 {
 		t.Fatalf("calls=%d err=%v", calls, err)
+	}
+}
+
+func TestResolutionFailsBeforePUTWhenCurrentContentCannotBeVerified(t *testing.T) {
+	for _, response := range []string{
+		`[{"comment_biz_id":"other","content":"unrelated"}]`,
+		`[{"comment_biz_id":"comment","content":"one"},{"comment_biz_id":"comment","content":"two"}]`,
+		`{"complete":false,"data":[{"comment_biz_id":"comment","content":"partial"}]}`,
+	} {
+		writes := 0
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPut {
+				writes++
+			}
+			fmt.Fprint(w, response)
+		}))
+		service := NewClientServices(api.NewClient(api.ClientOptions{Endpoint: server.URL}))
+		_, err := service.UpdateMergeRequestComment(context.Background(), UpdateMergeRequestCommentRequest{
+			Organization: "org", RepositoryID: "42", MergeRequestID: "128", CommentID: "comment", Resolved: BoolPtr(true),
+		})
+		server.Close()
+		if err == nil || writes != 0 {
+			t.Fatalf("response=%s writes=%d err=%v", response, writes, err)
+		}
 	}
 }

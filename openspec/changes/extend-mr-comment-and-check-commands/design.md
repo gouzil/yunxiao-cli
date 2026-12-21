@@ -49,7 +49,7 @@ yunxiao mr checks 128 --repo 42 --organization org --patch-set PS_NEW \
 | checkStatInfo | API 返回的统计项，可区分未运行、运行中、失败、异常和成功 |
 | commitStatuses | 保留 ID、sha、context、state、required、description、targetUrl 等 commit status |
 
-结构化结果经已有 `--json <fields>`、`--jq`、`--template` 渲染，字段使用表中的 camelCase 名称。明确空数组与无法取得的列表分别为 [] 和 null。required、invalid、latest 以及数值字段区分 false/0 与数据缺失。API 未声明的可选子结构保留其现有 JSON 类型，禁止把缺失列表当作全数通过。
+结构化结果经已有 `--json <fields>`、`--jq`、`--template` 渲染，字段使用表中的 camelCase 名称。真实接口的 snake_case 已知字段映射到相同名称。明确空数组与无法取得的列表分别为 [] 和 null。required、invalid、latest 以及数值字段区分 false/0 与数据缺失。API 未声明的可选子结构保留其现有 JSON 类型，禁止把缺失列表当作全数通过。
 
 服务扩展 `MergeRequestService`，复用 `api.Client.Do`、URL 编码和统一 API 错误处理。人类可读输出在同一结果模型上展示版本、整体状态、有效必需项与其他检查，附可用的构建链接及代码扫描信息，明确旧版本/未知项。若原生 API 返回真正的错误或无法识别的主响应结构，非零退出。未知的 Check Run 子字段不影响已返回数据读取，保留其未知语义。具体检查数据的默认展开通过 `mr checks` 触发。
 
@@ -90,10 +90,10 @@ yunxiao mr unresolve-comment 128 ROOT_ID --repo 42 --organization org
 | 命令 | JSON body |
 | --- | --- |
 | comment-edit | {"content":"完整正文"} |
-| resolve-comment | {"resolved":true} |
-| unresolve-comment | {"resolved":false} |
+| resolve-comment | {"content":"当前读取的原正文","resolved":true} |
+| unresolve-comment | {"content":"当前读取的原正文","resolved":false} |
 
-只包含所请求的修改属性，尤其保留 false 值。验证业务响应 `result`，成功 HTTP 状态中的 `result:false` 为失败。允许既有 API 客户端支持的合法包装返回，缺少肯定确认的响应作为未验证结果。当前已登录身份由服务端校验编辑权限及评论的 MR 归属。[评论更新 API](https://help.aliyun.com/zh/yunxiao/developer-reference/updatechangerequestcomment)
+真实云效更新接口在仅传 resolved 时返回 HTTP 400 并提示缺少 content。解决及重开动作先通过 `comments/list` 查询确切目标的当前正文，正文缺失、已删除或冲突时停止，再将原文与目标 resolved 一起提交一次 PUT。编辑仅发送 content，保留解决状态。验证业务响应 `result`，成功 HTTP 状态中的 `result:false` 为失败。允许既有 API 客户端支持的合法包装返回，缺少肯定确认的响应作为未验证结果。当前已登录身份由服务端校验编辑权限及评论的 MR 归属。[评论更新 API](https://help.aliyun.com/zh/yunxiao/developer-reference/updatechangerequestcomment)
 
 将 `ResolveMergeRequestComment` 接入同一更新服务，复用已有 renderer/结构化输出，不解析人类可读文本。保持文本模式最初的成功摘要及评论 ID，并为新命令给出相同风格结果。更新操作成功的结构化回执契约如下。
 
@@ -134,4 +134,4 @@ yunxiao mr unresolve-comment 128 ROOT_ID --repo 42 --organization org
 
 ## Open Questions
 
-实施时使用测试 MR 核对最新源版本、旧版本 `latest`、真实 Check Run 返回形状、更新 API 的业务确认包装及多行正文读回。公开文档已给出主要字段，出现差异时用真实响应样本补齐契约，而非假定未知项为通过。
+真实 MR 已核对最新源版本、原生检查的 snake_case 返回形状、评论编辑/解决/重开回执及正文读回。服务端移除正文末尾的换行时，扩展保持未验证结果。解决类操作的正文查询与 PUT 之间缺少接口定义的版本条件，并发编辑仍有竞争窗口。真实旧版本及未展开的 Check Run 子结构继续按返回证据处理。

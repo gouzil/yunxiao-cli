@@ -114,6 +114,7 @@ checks 默认查询最新源 patchset，展示原生流水线、代码扫描、C
 可用 `--json patchSetBizId,latest,status,itemCount,checkList,checkRuns,checkStatInfo,commitStatuses,displayType` 取得原生结果。
 评论更新支持 `--body`、`--body-file -`（标准输入），更新成功时使用
 `--json mergeRequestId,commentId,action,result,resolved` 取得结构化回执。
+解决或重开前读取目标原正文，按云效接口要求携带原正文提交一次更新。
 收到不确定回执时，先根据目标评论 ID 读取当前状态。
 
 ### MR 评论附图

@@ -89,7 +89,8 @@ CLI SHALL 支持已有评论正文编辑、解决和重新开启，并复用同�
 #### Scenario: 解决和重新开启评论
 
 - **WHEN** 用户执行 `yunxiao mr resolve-comment <mr> <comment>` 或 `yunxiao mr unresolve-comment <mr> <comment>`
-- **THEN** CLI 使用针对该评论的更新接口提交仅含 resolved 属性的 JSON，请求值分别为 true 和 false
+- **THEN** CLI 先查询确切目标的当前正文，在正文可确认时提交包含原正文与 resolved 属性的单次 PUT，请求的 resolved 值分别为 true 和 false
+- **AND** 如果当前正文缺失、已删除或存在冲突，CLI 在写入前失败
 
 ### Requirement: 评论更新结果及结构化回执
 
