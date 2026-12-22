@@ -47,6 +47,7 @@ func TestMergeRequestDetailUsesOrganizationRepositoryPath(t *testing.T) {
 			"mrBizId":                "mr-1",
 			"title":                  "test repo MR",
 			"allRequirementsPass":    true,
+			"status":                 "TO_BE_MERGED",
 			"conflictCheckStatus":    "NO_CONFLICT",
 			"totalCommentCount":      6,
 			"unResolvedCommentCount": 6,
@@ -232,6 +233,10 @@ func TestResolveMergeRequestCommentUsesCurrentPayload(t *testing.T) {
 	for _, resolved := range []bool{true, false} {
 		t.Run(fmt.Sprint(resolved), func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodPost && r.URL.Path == "/oapi/v1/codeup/organizations/org-1/repositories/7123450/changeRequests/3/comments/list" {
+					fmt.Fprint(w, `[{"comment_biz_id":"comment-inline","content":"original"}]`)
+					return
+				}
 				if r.Method != http.MethodPut || r.URL.Path != "/oapi/v1/codeup/organizations/org-1/repositories/7123450/changeRequests/3/comments/comment-inline" {
 					t.Fatalf("%s %s", r.Method, r.URL.Path)
 				}
@@ -239,7 +244,7 @@ func TestResolveMergeRequestCommentUsesCurrentPayload(t *testing.T) {
 				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 					t.Fatalf("decode body: %v", err)
 				}
-				if body["resolved"] != resolved {
+				if body["resolved"] != resolved || body["content"] != "original" {
 					t.Fatalf("body = %#v", body)
 				}
 				_ = json.NewEncoder(w).Encode(map[string]any{"result": true})

@@ -1,6 +1,7 @@
 package output
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -136,6 +137,10 @@ func MergeRequestDetail(mr yunxiao.MergeRequest, description string) Detail {
 			{Name: "Target", Value: yunxiao.Unknown(mr.TargetBranch)},
 			{Name: "Review", Value: yunxiao.Unknown(mr.ReviewStatus)},
 			{Name: "Mergeable", Value: yunxiao.YesNoUnknown(mr.Mergeable)},
+			{Name: "Requirements", Value: yunxiao.YesNoUnknown(mr.AllRequirementsPass)},
+			{Name: "Conflict check", Value: optionalString(mr.ConflictCheckStatus)},
+			{Name: "Server mergeable", Value: yunxiao.YesNoUnknown(mr.ServerMergeable)},
+			{Name: "Reasons", Value: yunxiao.Unknown(strings.Join(mr.MergeabilityReasons, ", "))},
 			{Name: "Pipeline", Value: yunxiao.Unknown(mr.PipelineStatus)},
 			{Name: "Labels", Value: labels(mr.Labels)},
 			{Name: "Web URL", Value: yunxiao.Unknown(mr.WebURL)},
@@ -272,4 +277,80 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
+}
+
+func optionalString(value *string) string {
+	if value == nil {
+		return "unknown"
+	}
+	return yunxiao.Unknown(*value)
+}
+
+func checkField(value any) string {
+	if value == nil {
+		return "unknown"
+	}
+	return fmt.Sprint(value)
+}
+
+func MergeRequestChecksDetail(result yunxiao.MergeRequestChecksResult) Detail {
+	count := "unknown"
+	if result.ItemCount != nil {
+		count = fmt.Sprint(*result.ItemCount)
+	}
+	detail := Detail{Title: "CI checks", Fields: []DetailField{
+		{Name: "Patchset", Value: result.PatchSetBizID},
+		{Name: "Latest", Value: yunxiao.YesNoUnknown(result.Latest)},
+		{Name: "Status", Value: optionalString(result.Status)},
+		{Name: "Display type", Value: optionalString(result.DisplayType)},
+		{Name: "Count", Value: count},
+	}}
+	var body strings.Builder
+	for _, group := range []struct {
+		name  string
+		items []map[string]any
+		title string
+		link  string
+	}{
+		{"CI gates", result.CheckList, "taskName", "buildUrl"},
+		{"Commit statuses", result.CommitStatuses, "context", "targetUrl"},
+	} {
+		fmt.Fprintln(&body, group.name+":")
+		if group.items == nil {
+			fmt.Fprintln(&body, "  (unknown)")
+		} else if len(group.items) == 0 {
+			fmt.Fprintln(&body, "  (none)")
+		}
+		for _, item := range group.items {
+			fmt.Fprintf(&body, "  - %s: %s (required=%s, invalid=%s)",
+				checkField(item[group.title]), checkField(item["state"]),
+				checkField(item["required"]), checkField(item["invalid"]))
+			if link := item[group.link]; link != nil {
+				fmt.Fprintf(&body, " %v", link)
+			}
+			fmt.Fprintln(&body)
+			for _, metric := range []string{"blockerCount", "criticalCount", "majorCount", "gateList", "sha", "ciTestCheckType"} {
+				if val, exists := item[metric]; exists && val != nil {
+					encoded, _ := json.Marshal(val)
+					fmt.Fprintf(&body, "    %s: %s\n", metric, encoded)
+				}
+			}
+		}
+	}
+	for _, group := range []struct {
+		name  string
+		value map[string]any
+	}{
+		{"Check runs", result.CheckRuns}, {"Statistics", result.CheckStatInfo},
+	} {
+		fmt.Fprintf(&body, "%s: ", group.name)
+		if group.value == nil {
+			fmt.Fprintln(&body, "(unknown)")
+		} else {
+			encoded, _ := json.Marshal(group.value)
+			fmt.Fprintln(&body, string(encoded))
+		}
+	}
+	detail.Body = strings.TrimRight(body.String(), "\n")
+	return detail
 }

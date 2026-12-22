@@ -233,7 +233,9 @@ func normalize(value any) any {
 		return value
 	}
 	var decoded any
-	if err := json.Unmarshal(body, &decoded); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.UseNumber()
+	if err := decoder.Decode(&decoded); err != nil {
 		return value
 	}
 	return decoded

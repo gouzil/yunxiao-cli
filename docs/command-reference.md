@@ -35,6 +35,22 @@
 
 未提升为一等命令的 API 可以使用 `yunxiao api <method> <path>` 调用。默认情况下，它只把原始 OpenAPI 响应体写到 stdout，方便脚本和扩展直接消费 JSON。`--verbose` 会把请求诊断信息写到 stderr，`--jq <expr>` 会直接过滤响应体 JSON。
 
+## MR 检查与评论更新
+
+```sh
+yunxiao mr checks <mr> [--patch-set <bizId>]
+yunxiao mr status <mr>
+yunxiao mr comment-edit <mr> <comment> --body-file <path>
+yunxiao mr resolve-comment <mr> <comment>
+yunxiao mr unresolve-comment <mr> <comment>
+```
+
+checks 使用最新源 patchset 或显式指定的版本。version、latest、有效性和 required 字段
+随原生检查数据返回，未知检查与明确失败、通过等状态独立呈现。
+status 还提供合并条件汇总及其证据依据。
+comment-edit 接受 `--body` 或 `--body-file`，其中 `-` 表示标准输入。
+三种已有评论更新命令可通过 `--json mergeRequestId,commentId,action,result,resolved` 获取回执。
+
 ## 扩展命令
 
 `yunxiao extension` 管理本地 CLI 扩展。命令别名是 `yunxiao extensions` 和 `yunxiao ext`。

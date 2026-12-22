@@ -27,12 +27,22 @@
 
 | 命令组 | 接口 | 类型化模型 |
 | --- | --- | --- |
-| `mr` | `MergeRequestService` | `MergeRequest`, `MergeRequestFile`, `MergeCheck`, `CreateMergeRequestRequest`, `MergeRequestStatusResult` |
+| `mr` | `MergeRequestService` | `MergeRequest`, `MergeRequestFile`, `MergeCheck`, `CreateMergeRequestRequest`, `MergeRequestStatusResult`, `MergeRequestChecksResult`, `UpdateMergeRequestCommentRequest`, `CommentUpdateResult` |
 | `pipeline` | `PipelineService` | `Pipeline`, `PipelineJob`, `RunPipelineRequest`, `PipelineRunStartResult` |
 | `run` | `RunService` | `Run`, `GetRunLogRequest`, `WatchRunRequest`, `RunActionResult` |
 | `project` | `ProjectService` | `Project`, `ProjectMember`, `Iteration`, `Milestone`, `Label` |
 | `workitem` | `WorkItemService` | `WorkItem`, `WorkItemActivity`, `CreateWorkItemRequest`, `WorkItemResult` |
 | `search` | `SearchService` | `SearchRepositoriesRequest`, `CodeSearchMatch`, `CommitSearchMatch`, `MergeRequestSearchMatch`, `WorkItemSearchMatch` |
+
+### MR CI 和评论更新
+
+- `GetMergeRequestChecks` 访问 `GET .../changeRequests/{mr}/ciCheckList?patchSetBizId={id}`。
+  显式指定 ID 时直接读取该版本，默认读取最新源版本。
+- `UpdateMergeRequestComment` 访问 `PUT .../changeRequests/{mr}/comments/{commentBizId}`，
+  编辑仅提交 content。`ResolveMergeRequestComment` 复用同一更新服务，先读取当前目标正文，再携带原正文及 resolved 提交，以兼容真实接口的 content 校验。
+  正文查询和更新之间缺少服务端版本条件，存在并发编辑窗口。
+  业务 result=true 确认为成功，false 为拒绝，缺失回执等不确定状态以错误返回。
+  每次更新最多发送一次 PUT，包含网络异常和收到 HTTP 重定向的情况。
 
 ## 待确认 API
 

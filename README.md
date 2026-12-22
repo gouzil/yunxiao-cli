@@ -91,6 +91,7 @@ yunxiao repo list
 yunxiao repo view <repo>
 yunxiao mr list
 yunxiao mr view <mr>
+yunxiao mr checks <mr>
 yunxiao mr diff <mr>
 yunxiao pipeline list
 yunxiao pipeline run <pipeline-id> --branch <branch>
@@ -98,6 +99,23 @@ yunxiao run watch <run-id>
 yunxiao workitem list
 yunxiao search repo <query>
 ```
+
+### MR 检查及已有评论更新
+
+```sh
+yunxiao mr checks 42 --patch-set PS_SOURCE_8d91
+yunxiao mr status 42
+yunxiao mr comment-edit 42 COMMENT_ID --body-file reply.md
+yunxiao mr resolve-comment 42 ROOT_ID
+yunxiao mr unresolve-comment 42 ROOT_ID
+```
+
+checks 默认查询最新源 patchset，展示原生流水线、代码扫描、Check Run 和 Commit Status。
+可用 `--json patchSetBizId,latest,status,itemCount,checkList,checkRuns,checkStatInfo,commitStatuses,displayType` 取得原生结果。
+评论更新支持 `--body`、`--body-file -`（标准输入），更新成功时使用
+`--json mergeRequestId,commentId,action,result,resolved` 取得结构化回执。
+解决或重开前读取目标原正文，按云效接口要求携带原正文提交一次更新。
+收到不确定回执时，先根据目标评论 ID 读取当前状态。
 
 ### MR 评论附图
 
